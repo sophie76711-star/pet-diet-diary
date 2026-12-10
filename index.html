@@ -808,7 +808,8 @@ function phaseMetrics(rs) {
     const stools = rs.map(r => Number(r.stool)).filter(n => Number.isInteger(n) && n >= 1 && n <= 7);
     const vomitRecorded = rs;
     const vomitDays = vomitRecorded.filter(r => Number(r.vomit) > 0).length;
-    return { days: rs.length, foodDays: food.length, avg, stools, vomitDays, vomitRecorded: vomitRecorded.length };
+    const mental = rs.filter(r => r.mental != null && r.mental !== "").map(r => Number(r.mental)).filter(n => Number.isFinite(n) && n >= 0 && n <= 5);
+    return { days: rs.length, foodDays: food.length, avg, stools, mental, vomitDays, vomitRecorded: vomitRecorded.length };
 }
 function stoolDescription(stools) {
     const valid = stools.map(Number).filter(x => Number.isInteger(x) && x >= 1 && x <= 7);
@@ -829,58 +830,35 @@ function foodTrend(current, baseline) {
     const change = (current - baseline) / baseline;
     return change >= 0.1 - 1e-12 ? '食量提升' : change <= -0.1 + 1e-12 ? '食量下降' : '食量持平';
 }
-function compareRegimen(before, after) {
-    if (!after.days)
-        return '這組用藥剛開始，還沒有健康日記可以整理。';
+function regimenHealth(before, after) {
+    if (!after.days) return '本期沒有健康日記可以整理。';
     const parts = [];
-    if (after.avg !== null) {
-        if (before && before.avg !== null) {
-            parts.push(`與上一組相比，本期${foodTrend(after.avg, before.avg)}`);
-        }
-        else
-            parts.push('已經有食量紀錄');
-    }
+    if (Number.isFinite(after.avg) && Number.isFinite(before?.avg)) parts.push(foodTrend(after.avg, before.avg));
     if (after.stools.length) {
-        if (before && before.stools.length)
-            parts.push(`上一組${stoolDescription(before.stools)}，目前${stoolDescription(after.stools)}`);
-        else
-            parts.push(`目前${stoolDescription(after.stools)}`);
+        if (before?.stools.length) {
+            for (const [label, test] of [['偏硬便', v => v <= 2], ['偏軟便', v => v >= 5]]) {
+                const x = after.stools.filter(test).length / after.stools.length;
+                const y = before.stools.filter(test).length / before.stools.length;
+                if (x || y) parts.push(label + (x === 0 ? '減少' : Math.abs(x-y) < 0.1 - 1e-12 ? '持平' : x > y ? '增加' : '減少'));
+            }
+        }
+        parts.push('本期' + stoolDescription(after.stools));
+    } else parts.push('本期無大便分數紀錄');
+    parts.push(after.vomitRecorded ? (after.vomitDays ? `本期有${after.vomitDays}天發生嘔吐` : '本期無嘔吐') : '本期無嘔吐紀錄可供判斷');
+    if (after.mental.length && before?.mental.length) {
+        const mean = a => a.reduce((s,v) => s+v,0)/a.length;
+        const d = mean(after.mental)-mean(before.mental);
+        parts.push('精神' + (Math.abs(d) < 0.5 - 1e-12 ? '持平' : d > 0 ? '提升' : '下降'));
     }
-    if (before && before.vomitRecorded && after.vomitRecorded) {
-        if (!before.vomitDays && !after.vomitDays)
-            parts.push('兩組有日記的日期皆無嘔吐');
-        else if (before.vomitDays && !after.vomitDays)
-            parts.push('上一組有嘔吐，這組有日記的日期無嘔吐');
-        else if (!before.vomitDays && after.vomitDays)
-            parts.push('上一組有日記的日期無嘔吐，這組有');
-        else
-            parts.push('兩組都有嘔吐紀錄');
-    }
-    else
-        parts.push(vomitingWords(after));
     return parts.join('。') + '。';
 }
+function compareRegimen(before, after) { return regimenHealth(before, after); }
 function overallRegimenComparison(phases, records, currentIndex) {
-    if (phases.length < 2)
-        return '目前只有一組用藥，還不能和其他組合比較。';
-    const entries = phases.map((p, i) => ({ i, date: p.date, metric: phaseMetrics(phaseRecords(records, p.date, p.end)) })).filter(x => x.metric.days);
-    const now = entries.find(x => x.i === currentIndex);
-    if (!now)
-        return '目前這組還沒有日記，暫時無法和其他組合比較。';
-    const others = entries.filter(x => x.i !== currentIndex);
-    if (!others.length)
-        return '其他用藥組合還沒有日記可以比較。';
-    const food = others.filter(x => x.metric.avg !== null);
-    const parts = [];
-    if (now.metric.avg !== null && food.length) {
-        const avg = food.reduce((n, x) => n + x.metric.avg * x.metric.foodDays, 0) / food.reduce((n, x) => n + x.metric.foodDays, 0);
-        parts.push(`與其他用藥組合相比，本期${foodTrend(now.metric.avg, avg)}`);
-    }
-    const hard = others.filter(x => x.metric.stools.length && x.metric.stools.filter(v => v <= 2).length / x.metric.stools.length > 0.5);
-    if (now.metric.stools.length)
-        parts.push(`目前${stoolDescription(now.metric.stools)}${hard.length ? '；部分歷史組合曾經常偏硬' : ''}`);
-    parts.push(vomitingWords(now.metric));
-    return parts.join('。') + '。';
+    const current = phases[currentIndex];
+    if (!current) return '本期沒有健康日記可以整理。';
+    const others = phases.filter((p,i) => i !== currentIndex).flatMap(p => phaseRecords(records,p.date,p.end));
+    if (!others.length) return '其他用藥組合還沒有日記可以比較。';
+    return regimenHealth(phaseMetrics(others), phaseMetrics(phaseRecords(records,current.date,current.end)));
 }
 // Local, privacy-preserving multi-factor review. No external AI service or secret key.
 function concurrentFactors(events, medLogs, records, start, end, products) {
@@ -959,9 +937,8 @@ function TreatmentTracker({ events, records, role, onAdd, onUpdate, onDelete, co
     const phase = phases[currentIndex], prior = phases[currentIndex - 1];
     const currentRecords = phaseRecords(records, phase?.date || '9999-12-31', phase?.end);
     const previousRecords = prior ? phaseRecords(records, prior.date, prior.end) : [];
-    const factors = phase ? concurrentFactors(events, medLogs, records, phase.date, phase.end, products) : null;
-    const summary = phase ? shortObservation(compareRegimen(phaseMetrics(previousRecords), phaseMetrics(currentRecords)), factorNote(factors, 'med')) : '';
-    const allSummary = phase ? shortObservation(overallRegimenComparison(phases, records, currentIndex), factorNote(factors, 'med')) : '';
+    const summary = phase ? compareRegimen(phaseMetrics(previousRecords), phaseMetrics(currentRecords)) : '';
+    const allSummary = phase ? overallRegimenComparison(phases, records, currentIndex) : '';
     const medList = phase?.meds || [];
     const showMeds = () => medList.length ? React.createElement("div", { style: { display: 'flex', flexDirection: 'column', gap: 7 } }, medList.map(m => React.createElement("div", { key: m.name, style: { display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 13, padding: 4, borderRadius: 6, background: phase.events.some(e => e.name === m.name) ? COLORS.accentSoft : 'transparent' } },
         React.createElement("strong", { style: { overflowWrap: "anywhere", minWidth: 0 } }, m.name),
@@ -2626,7 +2603,7 @@ function CalendarView({ records, products, treatmentEvents = [], onSelect, onCre
             const needsAttention = r ? r._level === 1 : false;
             const total = r ? r.breakfast + r.dinner + r.bedtime : null;
             const sw = r ? swatch(prodOf(r)?.color) : null;
-            return (React.createElement("button", { key: d, onClick: () => (hasTreatment && !r && onTreatmentDate ? onTreatmentDate(iso(d)) : r ? onSelect(r.date) : onCreateDate && onCreateDate(iso(d))), disabled: !r && !onCreateDate && !hasTreatment, "aria-label": r ? `查看 ${iso(d)} 的紀錄${needsAttention ? "（需留意）" : ""}` : onCreateDate ? `新增 ${iso(d)} 的紀錄` : undefined, style: {
+            return (React.createElement("button", { key: d, onClick: () => (r ? onSelect(r.date) : onCreateDate ? onCreateDate(iso(d)) : hasTreatment && onTreatmentDate ? onTreatmentDate(iso(d)) : undefined), disabled: !r && !onCreateDate && !hasTreatment, "aria-label": r ? `查看 ${iso(d)} 的紀錄${needsAttention ? "（需留意）" : ""}` : onCreateDate ? `新增 ${iso(d)} 的紀錄` : undefined, style: {
                     width: "100%", maxWidth: "100%", height: "clamp(42px, 10vw, 78px)", boxSizing: "border-box", borderRadius: 12, padding: 2, position: "relative", minWidth: 0, minHeight: 0, overflow: "hidden",
                     // Food fills the tile (the palette is muted enough that a full grid of it
                     // stays calm), and severity rides on the border alone — two channels that
