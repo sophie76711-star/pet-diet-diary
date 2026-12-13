@@ -183,7 +183,7 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const KEY_PETS = "cat-diet-pets";
 const KEY_PRODUCTS = "cat-diet-products";
 const KEY_RECORDS = "cat-diet-records";
-const KEY_PIN = "cat-diet-owner-pin";
+
 const productsKey = (petId) => `${KEY_PRODUCTS}:${petId}`;
 const recordsKey = (petId) => `${KEY_RECORDS}:${petId}`;
 const vetViewedKey = (petId) => `cat-diet-vet-viewed:${petId}`;
@@ -206,20 +206,20 @@ async function loadKey(key) {
     if (res) {
         try {
             const parsed = JSON.parse(res.value);
-            remote = Array.isArray(parsed) ? parsed : [];
+            if (!Array.isArray(parsed)) throw Error("格式錯誤"); remote = parsed;
         }
         catch (e) {
-            remote = []; // stored value is corrupt, not a read failure
+            throw Error("資料格式異常，已停止載入");
         }
     }
-    // If a previous save never made it to the server, the on-device backup holds data the
-    // server doesn't. Prefer it, and push it back up so the two match again.
-    const backup = readLocalBackup(key);
-    if (backup && backup.data.length > remote.length) {
-        console.warn("recovering unsaved data from local backup:", key);
-        saveKey(key, backup.data); // fire-and-forget; re-marks pending if it fails again
-        return backup.data;
-    }
+
+
+
+
+
+
+
+
     return remote;
 }
 // Local mirror of every successful save. If the network write fails we keep the data here
@@ -267,36 +267,38 @@ async function saveKey(key, data, attempts = 3) {
     pendingWrites.add(key);
     return false;
 }
-// Throws if the read fails. Returning "" on failure silently meant "no PIN is set", so a
-// network hiccup would wave anyone straight past the lock — the caller must distinguish a
-// genuine absence of a PIN from a failure to find out.
-async function loadPin() {
-    const res = await window.storage.get(KEY_PIN, true);
-    return res ? res.value : "";
-}
-async function savePin(pin) {
-    try {
-        await window.storage.set(KEY_PIN, pin, true);
-        return true;
-    }
-    catch (e) {
-        return false;
-    }
-}
-async function clearPin() {
-    try {
-        await window.storage.delete(KEY_PIN, true);
-        return true;
-    }
-    catch (e) {
-        return false;
-    }
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // Records when someone taps into 醫師模式 for a given pet, so the owner has some signal
 // that the link was opened. Not tied to any verified identity (no vet login exists) — it
 // just means "someone opened the shared link and picked vet mode."
 async function loadVetViewed(petId) {
     try {
+        const visit=await firebase.firestore().collection("visits").doc(petId).get();
+        if(visit.exists)return visit.data().at.toDate().toISOString();
         const res = await window.storage.get(vetViewedKey(petId), true);
         return res ? res.value : "";
     }
@@ -304,15 +306,15 @@ async function loadVetViewed(petId) {
         return "";
     }
 }
-async function saveVetViewed(petId) {
-    try {
-        await window.storage.set(vetViewedKey(petId), new Date().toISOString(), true);
-        return true;
-    }
-    catch (e) {
-        return false;
-    }
-}
+
+
+
+
+
+
+
+
+
 function formatRelativeTime(iso) {
     if (!iso)
         return "";
@@ -333,24 +335,24 @@ function formatRelativeTime(iso) {
     const d = new Date(iso);
     return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
 }
-// Loads the pet list, creating a default pet (and moving any pre-multi-pet data into it) on
-// first run. loadKey throws if the read fails, so this only reaches the "create default"
-// branch when the list is confirmed empty — never because the network hiccuped.
-async function loadPetsWithMigration() {
-    let pets = await loadKey(KEY_PETS);
-    if (Array.isArray(pets) && pets.length > 0)
-        return pets;
-    const legacyProducts = await loadKey(KEY_PRODUCTS);
-    const legacyRecords = await loadKey(KEY_RECORDS);
-    const pet = { id: "pet-1", name: "辛巴" };
-    pets = [pet];
-    await saveKey(KEY_PETS, pets);
-    if (legacyProducts.length || legacyRecords.length) {
-        await saveKey(productsKey(pet.id), legacyProducts);
-        await saveKey(recordsKey(pet.id), legacyRecords);
-    }
-    return pets;
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // Intake vs the product's daily target. Under 80% reads as "ate noticeably less".
 function intakeStatus(total, target) {
     if (!target || target <= 0)
@@ -3157,62 +3159,65 @@ function LandingScreen({ onEnter, pinSet, pinUnknown = false }) {
                 React.createElement("div", { style: { width: 56, height: 56, borderRadius: 16, background: COLORS.blueSoft, display: "flex", alignItems: "center", justifyContent: "center" } },
                     React.createElement(Stethoscope, { size: 26, color: COLORS.blue })),
                 React.createElement("div", { style: { fontWeight: 700, fontSize: 16, color: COLORS.ink } }, "\u91AB\u5E2B\u6A21\u5F0F"))),
-        React.createElement("div", { style: { fontSize: 11, color: COLORS.inkSoft, marginTop: 26, textAlign: "center", maxWidth: 380 } }, "\u8CC7\u6599\u5132\u5B58\u65BC\u96F2\u7AEF\uFF0C\u4E3B\u4EBA\u8207\u7378\u91AB\u770B\u5230\u7684\u662F\u540C\u4E00\u4EFD\u5373\u6642\u7D00\u9304\u3002")));
+        React.createElement("div", { style: { fontSize: 11, color: COLORS.inkSoft, marginTop: 26, textAlign: "center", maxWidth: 380 } }, "醫師模式免登入，僅提供已分享的健康紀錄。")));
 }
 // ---------- PIN unlock screen for owner mode ----------
-function PinPromptScreen({ value, onChange, error, onSubmit, onCancel }) {
+function PinPromptScreen({ email,setEmail,askEmail,setAskEmail,value, onChange, error, onSubmit, onCancel }) {
     return (React.createElement("div", { style: {
             minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "24px 16px", paddingTop: "calc(env(safe-area-inset-top, 0px) + 48px)",
             backgroundImage: `url("${PAW_PATTERN_URL}")`, backgroundRepeat: "repeat",
         } },
         React.createElement("div", { style: { width: 64, height: 64, borderRadius: 20, background: COLORS.accentSoft, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 18 } },
             React.createElement(LockIcon, { size: 28, color: COLORS.accent })),
-        React.createElement("div", { style: { fontWeight: 700, fontSize: 17, color: COLORS.ink, marginBottom: 4 } }, "\u8F38\u5165 PIN \u9032\u5165\u4E3B\u4EBA\u6A21\u5F0F"),
-        React.createElement("div", { style: { fontSize: 12, color: COLORS.inkSoft, marginBottom: 20 } }, "\u91AB\u5E2B\u6A21\u5F0F\u4E0D\u9700\u8981 PIN\uFF0C\u53EF\u76F4\u63A5\u67E5\u770B"),
-        React.createElement("input", { type: "password", inputMode: "numeric", autoFocus: true, value: value, maxLength: 8, onChange: (e) => onChange(e.target.value.replace(/\D/g, "")), onKeyDown: (e) => { if (e.key === "Enter")
-                onSubmit(); }, style: { ...inputStyle, width: 180, textAlign: "center", fontSize: 22, letterSpacing: 8, marginBottom: 10 }, placeholder: "\u2022\u2022\u2022\u2022" }),
+React.createElement("h2",null,"主人登入"),
+askEmail ? React.createElement("input",{type:"email",autoComplete:"username",value:email,placeholder:"主人信箱（此裝置記住信箱）",style:inputStyle,onChange:e=>setEmail(e.target.value)}) :
+React.createElement(Btn,{variant:"ghost",onClick:()=>{try{localStorage.removeItem("diaryOwnerEmail")}catch{} setEmail("");setAskEmail(true)}},"清除已記住的信箱"),
+React.createElement("input",{type:"password",value,autoFocus:true,placeholder:"辛巴專用密碼",style:inputStyle,onChange:e=>onChange(e.target.value),onKeyDown:e=>{if(e.key==="Enter")onSubmit()}}),
+
+
+
         error && React.createElement("div", { style: { color: COLORS.danger, fontSize: 12, marginBottom: 10 } }, error),
         React.createElement("div", { style: { display: "flex", gap: 10, marginTop: 8 } },
             React.createElement(Btn, { variant: "ghost", onClick: onCancel }, "\u53D6\u6D88"),
             React.createElement(Btn, { onClick: onSubmit }, "\u89E3\u9396"))));
 }
-// ---------- Set / change / remove the owner-mode PIN ----------
-function PinSettingsForm({ currentPin, onSetPin, onRemovePin, onClose }) {
-    const [pin1, setPin1] = useState("");
-    const [pin2, setPin2] = useState("");
-    const [error, setError] = useState("");
-    const handleSave = () => {
-        if (pin1.length < 4) {
-            setError("PIN 至少要 4 碼數字");
-            return;
-        }
-        if (pin1 !== pin2) {
-            setError("兩次輸入的 PIN 不一致");
-            return;
-        }
-        onSetPin(pin1);
-    };
-    return (React.createElement("div", null,
-        React.createElement("div", { style: { fontSize: 13, color: COLORS.inkSoft, lineHeight: 1.6, marginBottom: 16 } },
-            "\u8A2D\u5B9A\u5F8C\uFF0C\u4EFB\u4F55\u4EBA\u6253\u958B\u9019\u500B\u9023\u7D50\u60F3\u5207\u63DB\u5230\u300C\u4E3B\u4EBA\u6A21\u5F0F\u300D\u90FD\u9700\u8981\u8F38\u5165 PIN \u624D\u80FD\u65B0\u589E\u6216\u4FEE\u6539\u8CC7\u6599\u3002\u91AB\u5E2B\u6A21\u5F0F\u4E0D\u53D7\u5F71\u97FF\uFF0C\u4E00\u6A23\u53EF\u4EE5\u76F4\u63A5\u67E5\u770B\u3002",
-            currentPin && React.createElement(React.Fragment, null,
-                React.createElement("br", null),
-                React.createElement("strong", { style: { color: COLORS.accent } }, "\u76EE\u524D\u5DF2\u8A2D\u5B9A PIN \u4FDD\u8B77\u3002"))),
-        React.createElement(Field, { label: currentPin ? "設定新的 PIN（將取代舊的）" : "設定 PIN（4～8 碼數字）" },
-            React.createElement("input", { type: "password", inputMode: "numeric", maxLength: 8, value: pin1, onChange: (e) => { setPin1(e.target.value.replace(/\D/g, "")); setError(""); }, style: { ...inputStyle, letterSpacing: 4 }, placeholder: "\u2022\u2022\u2022\u2022" })),
-        React.createElement(Field, { label: "\u518D\u8F38\u5165\u4E00\u6B21\u78BA\u8A8D" },
-            React.createElement("input", { type: "password", inputMode: "numeric", maxLength: 8, value: pin2, onChange: (e) => { setPin2(e.target.value.replace(/\D/g, "")); setError(""); }, style: { ...inputStyle, letterSpacing: 4 }, placeholder: "\u2022\u2022\u2022\u2022" })),
-        error && (React.createElement("div", { style: { display: "flex", gap: 8, alignItems: "flex-start", background: COLORS.dangerSoft, color: COLORS.danger, padding: "10px 12px", borderRadius: 10, fontSize: 13, marginBottom: 14 } },
-            React.createElement(AlertCircle, { size: 16, style: { flexShrink: 0, marginTop: 1 } }),
-            React.createElement("span", null, error))),
-        React.createElement("div", { style: { display: "flex", justifyContent: "space-between", marginTop: 12, gap: 10 } },
-            React.createElement("div", null, currentPin && React.createElement(Btn, { variant: "danger", onClick: onRemovePin }, "\u79FB\u9664 PIN \u4FDD\u8B77")),
-            React.createElement("div", { style: { display: "flex", gap: 10 } },
-                React.createElement(Btn, { variant: "ghost", onClick: onClose }, "\u53D6\u6D88"),
-                React.createElement(Btn, { onClick: handleSave },
-                    React.createElement(Check, { size: 15 }),
-                    "\u5132\u5B58")))));
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // ---------- Pet picker: choose which cat's diary to open ----------
 function PetPickerScreen({ pets, role, onPick, onAdd, onEdit, onBack }) {
     return (React.createElement("div", { style: {
@@ -3298,12 +3303,14 @@ function App() {
     const [treatmentEvents, setTreatmentEvents] = useState([]);
     const [loading, setLoading] = useState(true);
     const [modal, setModal] = useState(null); // {type:'addProduct'|'editProduct'|'dayPanel', payload}
-    const [ownerPin, setOwnerPin] = useState(""); // "" = no PIN protection set
-    const [pinLoadFailed, setPinLoadFailed] = useState(false);
+
+
     const [pinPrompt, setPinPrompt] = useState(false); // true while entering PIN to unlock owner mode
+    const [email,setEmail]=useState(()=>{try{return localStorage.getItem("diaryOwnerEmail")||""}catch{return ""}});
+    const [askEmail,setAskEmail]=useState(!email);
     const [pinInput, setPinInput] = useState("");
     const [pinError, setPinError] = useState("");
-    const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
+
     const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
     const [confirmDialog, setConfirmDialog] = useState(null); // { message, onYes } — replaces window.confirm, which the sandbox can silently block
     // Unsaved-changes guard for the product add/edit modals.
@@ -3337,35 +3344,35 @@ function App() {
     const [medPresetsOpen, setMedPresetsOpen] = useState(false);
     const [loadError, setLoadError] = useState("");
     const [saveError, setSaveError] = useState("");
-    useEffect(() => {
-        (async () => {
-            try {
-                setOwnerPin(await loadPin());
-            }
-            catch (e) {
-                console.error("PIN load failed", e);
-                // Fail closed: keep whatever is already known and tell the user, rather than
-                // silently unlocking owner mode because the lookup didn't come back.
-                setPinLoadFailed(true);
-            }
-        })();
-    }, []);
-    useEffect(() => {
-        (async () => {
-            try {
-                const list = await loadPetsWithMigration();
-                setPets(list);
-                setLoadError("");
-            }
-            catch (e) {
-                console.error("pet list load failed", e);
-                // Surface the failure instead of falling through with an empty list — an empty
-                // list here would look like "no pets" and invite writes that overwrite real data.
-                setLoadError("資料載入失敗，可能是網路不穩。請重新整理再試一次。");
-            }
-            setLoading(false);
-        })();
-    }, []);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     // Each pet keeps its own records and products, so switching pets reloads that pet's data
     const [petLoading, setPetLoading] = useState(false);
     useEffect(() => {
@@ -3414,13 +3421,14 @@ function App() {
             setVetViewedAt("");
             return;
         }
-        (async () => { setVetViewedAt(await loadVetViewed(petId)); })();
+if(role==="owner")loadVetViewed(petId).then(setVetViewedAt);
+if(role==="vet")window.reportVisit(petId).catch(()=>{});
     }, [petId]);
-    useEffect(() => {
-        if (role === "vet" && petId) {
-            saveVetViewed(petId).then(() => setVetViewedAt(new Date().toISOString()));
-        }
-    }, [role, petId]);
+
+
+
+
+
     // Every persist reports whether the write actually reached the server. A failed save used
     // to be completely silent, so a record could look saved on screen and simply not exist.
     const reportSave = useCallback((ok) => {
@@ -3580,41 +3588,56 @@ function App() {
         setModal({ type: "dayPanel", payload: rec });
     };
     const openInHistory = (date) => { setTab("history"); openDayByDate(date); };
-    const handleSelectRole = (r) => {
-        if (r === "owner" && pinLoadFailed) {
-            setConfirmDialog({
-                message: "目前無法確認密碼鎖狀態（可能是網路不穩）。請重新整理後再試一次。",
-                onYes: () => { },
-            });
-            return;
-        }
-        if (r === "owner" && ownerPin) {
-            setPinInput("");
-            setPinError("");
-            setPinPrompt(true);
-        }
-        else {
-            enterAs(r);
-        }
-    };
-    const submitPin = () => {
-        if (pinInput === ownerPin) {
-            setPinPrompt(false);
-            setPinInput("");
-            setPinError("");
-            enterAs("owner");
-        }
-        else {
-            setPinError("PIN 不正確，請再試一次");
-            setPinInput("");
-        }
-    };
-    const setNewPin = async (pin) => { await savePin(pin); setOwnerPin(pin); };
-    const removePin = async () => { await clearPin(); setOwnerPin(""); };
+const chooseRole = async r=>{
+ try {
+  if(r==="owner"){
+   const result=await firebase.auth().signInWithEmailAndPassword(email.trim(),pinInput);
+   if(!await window.ownerCheck(result.user))throw Error();
+   try{localStorage.setItem("diaryOwnerEmail",email.trim())}catch{}
+  }else{await firebase.auth().signOut()}
+  const list=await loadKey(KEY_PETS);
+  if(!list.length)throw Error();
+  setPets(list);setLoading(false);setPinInput("");setPinPrompt(false);
+  setRole(r);setTab(null);
+  if(list.length===1){setPetId(list[0].id);setScreen("app")}else setScreen("pets");
+ }catch(e){await firebase.auth().signOut();setPinInput("");if(r==="owner")setPinError("登入失敗，請檢查辛巴專用密碼或連線");else alert("報告尚未同步或連線失敗，請稍後再試");}
+};
+const handleSelectRole=r=>r==="owner"?setPinPrompt(true):chooseRole("vet");
+const submitPin=()=>chooseRole("owner");
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     const existingDates = records.map((r) => r.date);
     const TAB_META = {
         dashboard: { label: "趨勢總覽", Icon: HeartIcon, desc: "圖表與健康趨勢", bg: COLORS.accentSoft },
-        history: { label: "飲食日記", Icon: JournalIcon, desc: "新增紀錄、管理產品", bg: COLORS.blueSoft },
+        history: { label: "飲食日記", Icon: JournalIcon, desc: "查看每日飲食紀錄", bg: COLORS.blueSoft },
         export: { label: "匯出", Icon: Download, desc: "匯出 Excel／複製表格", bg: "#F2E9EB" },
         meds: { label: "用藥清單", Icon: Pill, desc: "管理常用藥", bg: "#E8EEF0" },
         treatment: { label: "治療變更", Icon: Pill, desc: "用藥組合前後比較", bg: "#E8EEF0" },
@@ -3624,22 +3647,23 @@ function App() {
         : [["dashboard", "趨勢總覽"], ["history", "飲食日記"], ["export", "匯出"], ["treatment", "治療變更"]];
     useEffect(() => { if (role === "vet" && tab && !["dashboard", "history", "export", "treatment"].includes(tab))
         setTab(null); }, [role]); // eslint-disable-line
+    if (loadError) return React.createElement("div",{role:"alert",style:{padding:32}},loadError,React.createElement("button",{onClick:()=>location.reload()},"重新載入"));
     if (screen === "landing") {
         return (React.createElement("div", { style: { fontFamily: "'IBM Plex Sans', sans-serif", background: COLORS.bg, minHeight: "100%", color: COLORS.ink } },
             React.createElement("style", null, `
-          @import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+          
           * { box-sizing: border-box; }
         `),
-            pinPrompt ? (React.createElement(PinPromptScreen, { value: pinInput, onChange: setPinInput, error: pinError, onSubmit: submitPin, onCancel: () => { setPinPrompt(false); setPinInput(""); setPinError(""); } })) : (React.createElement(LandingScreen, { onEnter: handleSelectRole, pinSet: !!ownerPin, pinUnknown: pinLoadFailed }))));
+            pinPrompt ? (React.createElement(PinPromptScreen, { email,setEmail,askEmail,setAskEmail,value: pinInput, onChange: setPinInput, error: pinError, onSubmit: submitPin, onCancel: () => { setPinPrompt(false); setPinInput(""); setPinError(""); } })) : (React.createElement(LandingScreen, { onEnter: handleSelectRole, pinSet: true, pinUnknown: false }))));
     }
     if (screen === "pets") {
         return (React.createElement("div", { style: { fontFamily: "'IBM Plex Sans', sans-serif", background: COLORS.bg, minHeight: "100%", color: COLORS.ink } },
             React.createElement("style", null, `
-          @import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+          
           * { box-sizing: border-box; }
           input, select, textarea { font-family: inherit; }
         `),
-            React.createElement(PetPickerScreen, { pets: pets, role: role, onPick: choosePet, onAdd: role === "owner" ? () => setPetModal({ mode: "add" }) : undefined, onEdit: role === "owner" ? (p) => setPetModal({ mode: "edit", pet: p }) : undefined, onBack: () => setScreen("landing") }),
+            React.createElement(PetPickerScreen, { pets: pets, role: role, onPick: choosePet, onAdd: role === "owner" ? () => setPetModal({ mode: "add" }) : undefined, onEdit: role === "owner" ? (p) => setPetModal({ mode: "edit", pet: p }) : undefined, onBack: () => firebase.auth().signOut().finally(()=>location.reload()) }),
             petModal && (React.createElement(Modal, { title: petModal.mode === "add" ? "新增寵物" : "編輯寵物", onClose: () => setPetModal(null) },
                 React.createElement(PetForm, { initial: petModal.pet, canDelete: pets.length > 1, onSave: savePet, onDelete: (id) => setConfirmDialog({ message: `確定要刪除「${petModal.pet?.name}」和牠的所有紀錄嗎？無法復原。`, onYes: () => deletePet(id) }), onCancel: () => setPetModal(null) }))),
             confirmDialog && (React.createElement(Modal, { title: "\u8ACB\u78BA\u8A8D", compact: true, zIndex: 100, onClose: () => setConfirmDialog(null) },
@@ -3653,7 +3677,7 @@ function App() {
             backgroundImage: `url("${PAW_PATTERN_URL}")`, backgroundRepeat: "repeat",
         } },
         React.createElement("style", null, `
-        @import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+        
         * { box-sizing: border-box; }
         input, select, textarea { font-family: inherit; }
         input:focus, select:focus, textarea:focus { outline: 2px solid ${COLORS.accent}44; border-color: ${COLORS.accent}; }
@@ -3722,23 +3746,23 @@ function App() {
                         fontSize: 13, fontWeight: 700, boxShadow: COLORS.shadow } },
                     "\u4ECA\u5929\u30FB",
                     displayToday(currentDay)),
-                role === "owner" && (React.createElement("div", { style: { fontSize: 11, color: COLORS.inkSoft, marginTop: 2 } }, vetViewedAt ? `醫師最後查看：${formatRelativeTime(vetViewedAt)}` : "醫師尚未查看過")),
+                role === "owner" && (React.createElement("div", { style: { fontSize: 11, color: COLORS.inkSoft, marginTop: 2 } }, vetViewedAt ? `唯讀頁最後開啟：${formatRelativeTime(vetViewedAt)}` : "尚無唯讀頁開啟紀錄")),
                 headerMenuOpen && (React.createElement("div", { style: {
                         position: "absolute", top: 48, right: 0, zIndex: 35, width: 210, padding: 8,
                         background: COLORS.card, border: `1px solid ${COLORS.line}`, borderRadius: 14, boxShadow: "0 16px 40px rgba(24,42,70,0.14)",
                     } },
-                    React.createElement("button", { onClick: () => { setHeaderMenuOpen(false); setScreen("landing"); setTab(null); }, style: {
+                    React.createElement("button", { onClick: () => { setHeaderMenuOpen(false); firebase.auth().signOut().finally(()=>location.reload()); setTab(null); }, style: {
                             width: "100%", display: "flex", alignItems: "center", gap: 9, padding: "11px 10px", border: "none",
                             borderRadius: 10, background: "transparent", color: COLORS.ink, cursor: "pointer", fontWeight: 600, textAlign: "left",
                         } },
                         role === "owner" ? React.createElement(User, { size: 16 }) : React.createElement(Stethoscope, { size: 16 }),
                         "\u5207\u63DB\u4E3B\u4EBA\uFF0F\u91AB\u5E2B\u6A21\u5F0F"),
-                    role === "owner" && (React.createElement("button", { onClick: () => { setHeaderMenuOpen(false); setPinSettingsOpen(true); }, style: {
-                            width: "100%", display: "flex", alignItems: "center", gap: 9, padding: "11px 10px", border: "none",
-                            borderRadius: 10, background: "transparent", color: COLORS.ink, cursor: "pointer", fontWeight: 600, textAlign: "left",
-                        } },
-                        React.createElement(LockIcon, { size: 16, color: ownerPin ? COLORS.accent : COLORS.inkSoft }),
-                        "PIN \u4FDD\u8B77\u8A2D\u5B9A")),
+
+
+
+
+
+
                     tab !== null && (React.createElement("button", { onClick: () => { setHeaderMenuOpen(false); setScreen("pets"); setTab(null); }, style: {
                             width: "100%", display: "flex", alignItems: "center", gap: 9, padding: "11px 10px", border: "none",
                             borderRadius: 10, background: "transparent", color: COLORS.ink, cursor: "pointer", fontWeight: 600, textAlign: "left",
@@ -3795,8 +3819,8 @@ function App() {
                 React.createElement(DayPanelBody, { key: modal.payload.date, onDirtyChange: (d) => { dayEditDirty.current = d; }, record: modal.payload, product: products.find((p) => p.id === modal.payload.productId), role: role, products: products, existingDates: existingDates, onSave: (rec) => { saveRecord(rec); }, onDelete: (id) => { deleteRecord(id); }, onQuickAddProduct: quickAddProduct, onPrevDay: idx > 0 ? () => goTo(idx - 1) : null, onNextDay: idx >= 0 && idx < ordered.length - 1 ? () => goTo(idx + 1) : null, prevDate: idx > 0 ? ordered[idx - 1].date : null, nextDate: idx >= 0 && idx < ordered.length - 1 ? ordered[idx + 1].date : null, onConfirm: setConfirmDialog, medPresets: medPresets, medLogs: medLogs, onSetDayMeds: setDayMedPresets, onAddManualMed: addManualMedLog, onRemoveMedLog: removeMedLog, onManageMedPresets: role === "owner" ? () => setMedPresetsOpen(true) : undefined })));
         })(),
         medPresetsOpen && (React.createElement(MedPresetManager, { medPresets: medPresets, onAdd: (preset) => persistMedPresets([...medPresets, preset]), onRemove: removeMedPreset, onClose: () => setMedPresetsOpen(false) })),
-        pinSettingsOpen && (React.createElement(Modal, { title: "PIN \u4FDD\u8B77\u8A2D\u5B9A", onClose: () => setPinSettingsOpen(false) },
-            React.createElement(PinSettingsForm, { currentPin: ownerPin, onSetPin: async (pin) => { await setNewPin(pin); setPinSettingsOpen(false); }, onRemovePin: async () => { await removePin(); setPinSettingsOpen(false); }, onClose: () => setPinSettingsOpen(false) }))),
+
+
         confirmDialog && (React.createElement(Modal, { title: "\u8ACB\u78BA\u8A8D", compact: true, zIndex: 100, onClose: () => setConfirmDialog(null) },
             React.createElement("div", { style: { fontSize: 14, color: COLORS.ink, lineHeight: 1.6, marginBottom: 20 } }, confirmDialog.message),
             React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", gap: 10 } },
@@ -3836,6 +3860,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(
 
   // Load a script, trying each CDN in turn until the expected global appears
   function load(name, urls, check) {
+
     return new Promise(function (resolve, reject) {
       var i = 0;
       function tryNext() {
@@ -3856,7 +3881,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(
   }
 
   // ---- Firebase project config (web API keys are public by design; access is controlled by Firestore rules) ----
-  var firebaseConfig = {
+var firebaseConfig = {
     apiKey: "AIzaSyBr4OtGSYf8acst231oLk00JrzqmqxhXEM",
     authDomain: "pet-diet-diary.firebaseapp.com",
     projectId: "pet-diet-diary",
@@ -3864,6 +3889,15 @@ ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(
     messagingSenderId: "722876242383",
     appId: "1:722876242383:web:22ed30f8bbc58e0a781aba"
   };
+
+  
+
+
+
+
+
+
+
 
   (async function boot() {
     try {
@@ -3875,29 +3909,103 @@ ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(
         "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js",
         "https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-firestore-compat.js"
       ], function () { return !!(window.firebase && window.firebase.firestore); });
-      if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
-      var kv = firebase.firestore().collection("kv");
-      // The app was written against a tiny key-value API; this provides it on top of Firestore
-      window.storage = {
-        get: async function (key) {
-          var snap = await kv.doc(key).get();
-          // Return null for "no such document" instead of throwing, so callers can tell a
-          // genuinely-absent key apart from a read that failed (network/quota). Conflating
-          // the two is what let a failed read masquerade as "first run" and overwrite the
-          // pet list with a fresh default. Real failures still throw.
-          if (!snap.exists) return null;
-          return { key: key, value: snap.data().value, shared: true };
-        },
-        set: async function (key, value) {
-          await kv.doc(key).set({ value: String(value), updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
-          return { key: key, value: value, shared: true };
-        },
-        delete: async function (key) { await kv.doc(key).delete(); return { key: key, deleted: true, shared: true }; },
-        list: async function (prefix) {
-          var snap = await kv.get();
-          return { keys: snap.docs.map(function (d) { return d.id; }).filter(function (k) { return !prefix || k.indexOf(prefix) === 0; }), prefix: prefix, shared: true };
-        }
-      };
+await load("Auth",["https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js","https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-auth-compat.js"],()=>!!firebase.auth);
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth(),db=firebase.firestore();
+await auth.setPersistence(firebase.auth.Auth.Persistence.NONE);
+await auth.signOut();
+const shared=["pet-1", "w3v5ch4m"];
+window.reportVisit=id=>db.collection("visits").doc(id).set({at:firebase.firestore.FieldValue.serverTimestamp()});
+const fields={
+ "cat-diet-pets":"id name",
+ "cat-diet-products:pet-1":"id name dailyTarget startDate endDate color",
+ "cat-diet-records:pet-1":"id date productId breakfast dinner bedtime weight mental stool vomit other stress photos",
+ "cat-diet-med-logs:pet-1":"id date name dose time doseIndex presetId note",
+ "cat-diet-med-presets:pet-1":"id name dose intervalDays timesPerDay startDate endDate note",
+ "cat-diet-treatment-events:pet-1":"id date name active before after kind note"
+};
+for(const id of shared.slice(1))for(const key of Object.keys(fields))if(key.endsWith(":pet-1"))fields[key.replace(":pet-1",":"+id)]=fields[key];
+function projection(key,value){
+ const rows=JSON.parse(value).filter(r=>key!=="cat-diet-pets"||shared.includes(r.id));
+ return JSON.stringify(rows.map(r=>Object.fromEntries(fields[key].split(" ").filter(k=>(k==="photos" && Array.isArray(r[k]) && r[k].every(id=>typeof id==="string" && /^[a-zA-Z0-9_-]+$/.test(id)))||r[k]===null||["string","number","boolean"].includes(typeof r[k])).map(k=>[k,r[k]]))));
+}
+function reportData(key,value){
+ const data={value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
+ if(key.startsWith("cat-diet-records:")){
+  data.photoKeys=[...new Set(JSON.parse(value).flatMap(row=>(row.photos||[]).map(id=>"cat-diet-photo:"+id)))];
+ }
+ return data;
+}
+window.ownerCheck=async user=>{
+ const owner=await db.collection("access").doc(user.uid).get({source:"server"});
+ 
+ await db.runTransaction(async tx=>{
+  const docs=await Promise.all(Object.keys(fields).map(key=>tx.get(db.collection("kv").doc(key))));
+  const reports=await Promise.all(Object.keys(fields).map(key=>tx.get(db.collection("reports").doc(key))));
+  docs.forEach((d,i)=>{
+    const ref=reports[i].ref;
+    if(!d.exists){if(reports[i].exists)tx.delete(ref);return}
+    const value=projection(d.id,d.data().value);
+    if(!reports[i].exists||reports[i].data().value!==value)tx.set(ref,reportData(d.id,value));
+  });
+ });
+ return true;
+};
+async function write(key,value){
+ if(!auth.currentUser)throw Error("唯讀");
+ const b=db.batch();
+ function stage(c,v){
+ const ref=db.collection(c).doc(key);
+ if(v===undefined)b.delete(ref);else b.set(ref,c==="reports"?reportData(key,v):{value:v,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+ }
+ stage("kv",value);
+ if(Object.hasOwn(fields,key)){
+ stage("reports",value===undefined?undefined:projection(key,value));
+
+ }
+ await b.commit();
+}
+window.storage={
+ get:async key=>{
+ const own=!!auth.currentUser;
+ const isPhoto=key.startsWith("cat-diet-photo:");
+ if(!own&&!isPhoto&&!Object.hasOwn(fields,key))return null;
+ const read=c=>db.collection(c).doc(key).get({source:"server"});
+ let d;
+ if(own||isPhoto)d=await read("kv");
+ else {
+   try {d=await read("reports")}catch(e){if(e.code!=="permission-denied")throw e}
+   if(!d?.exists){
+    try{const old=await read("kv");return old.exists?{key,value:projection(key,old.data().value)}:null}
+    catch(e){if(d&&!d.exists&&e.code==="permission-denied")return null;throw e}
+   }
+ }
+ return d.exists?{key,value:d.data().value}:null;
+ },
+ set:write,delete:key=>write(key)
+};
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
       await load("React", [
         "https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js",
