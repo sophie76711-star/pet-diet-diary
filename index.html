@@ -770,10 +770,11 @@ function doseInfo(name, raw, count, interval) {
 }
 function doseLabel(name,raw,count,interval){
  const d=doseInfo(name,raw,count,interval); if(!d)return raw;
- const f=n=>String(Number(n.toPrecision(8))); const a=Number(d.amount), c=d.count;
- const total=d.basis==='single'?a*c:a, single=d.basis==='single'?a:a/c;
- if(!c)return `${d.basis==='single'?'單次':'每日總量'} ${a} ${d.unit}（頻率未記錄）`;
- return `單次 ${f(single)} ${d.unit} · 每${d.interval===1?'日':d.interval+'天'}${c}次 · ${d.interval===1?'每日':'給藥日'}總量 ${f(total)} ${d.unit}`;
+ const amount=String(Number(d.amount));
+ const freq=d.count?`每日${d.count}次`:'';
+ const schedule=d.count&&d.interval!==1?`每${d.interval}天${d.count}次`:freq;
+ const single=d.basis==='single';
+ return `${amount} ${d.unit}${single?(schedule?'／'+schedule:'（單次）'):(d.interval===1?'（總量）':'（給藥日總量）')}`;
 }
 function DoseEntry({name,value,onChange,count,interval,withFrequency=false}){
  const d=doseInfo(name,value,count,interval);
@@ -784,7 +785,7 @@ function DoseEntry({name,value,onChange,count,interval,withFrequency=false}){
  const update=(b,a,u,f,i)=>onChange(a!==''&&Number(a)>0?`${b==='single'?'單次':Number(i)>1?'給藥日總量':'每日總量'} ${a} ${u}${withFrequency?' · 每'+(Number(i)===1?'日':i+'天')+f+'次':''}`:'');
  const h=React.createElement;
  return h('div',{style:{display:'grid',gap:7}},h('label',null,'劑量類型'),h('select',{style:inputStyle,value:custom?'custom':basis,onChange:e=>{const b=e.target.value;setCustom(b==='custom');if(b!=='custom'){setBasis(b);update(b,amount,unit,freq,days);}}},h('option',{value:'total'},'每日總量（非每日服藥：給藥日總量）'),h('option',{value:'single'},'單次劑量'),h('option',{value:'custom'},'其他／原始文字')),
- custom?h('input',{style:inputStyle,value,onChange:e=>onChange(e.target.value)}):h(React.Fragment,null,h('input',{style:inputStyle,type:'number',min:0,step:'any',placeholder:'劑量',value:amount,onChange:e=>{setAmount(e.target.value);update(basis,e.target.value,unit,freq,days);}}),h('select',{style:inputStyle,value:unit,onChange:e=>{setUnit(e.target.value);update(basis,amount,e.target.value,freq,days);}},['mg/kg','mg/animal','mg','mL','cc','g','顆','錠','粒'].map(u=>h('option',{key:u},u))),withFrequency&&h(React.Fragment,null,h('label',null,'給藥間隔／當天次數'),h('select',{style:inputStyle,value:days,onChange:e=>{setDays(e.target.value);update(basis,amount,unit,freq,e.target.value);}},Array.from({length:30},(_,i)=>h('option',{key:i,value:i+1},`每${i+1}天`))),h('select',{style:inputStyle,value:freq,onChange:e=>{setFreq(e.target.value);update(basis,amount,unit,e.target.value,days);}},Array.from({length:12},(_,i)=>h('option',{key:i,value:i+1},`${i+1}次`)))),h('small',null,doseLabel(name,value,withFrequency?freq:count,withFrequency?days:interval),'（每次等量）')));
+ custom?h('input',{style:inputStyle,value,onChange:e=>onChange(e.target.value)}):h(React.Fragment,null,h('input',{style:inputStyle,type:'number',min:0,step:'any',placeholder:'劑量',value:amount,onChange:e=>{setAmount(e.target.value);update(basis,e.target.value,unit,freq,days);}}),h('select',{style:inputStyle,value:unit,onChange:e=>{setUnit(e.target.value);update(basis,amount,e.target.value,freq,days);}},['mg/kg','mg/animal','mg','mL','cc','g','顆','錠','粒'].map(u=>h('option',{key:u},u))),withFrequency&&h(React.Fragment,null,h('label',null,'給藥間隔／當天次數'),h('select',{style:inputStyle,value:days,onChange:e=>{setDays(e.target.value);update(basis,amount,unit,freq,e.target.value);}},Array.from({length:30},(_,i)=>h('option',{key:i,value:i+1},`每${i+1}天`))),h('select',{style:inputStyle,value:freq,onChange:e=>{setFreq(e.target.value);update(basis,amount,unit,e.target.value,days);}},Array.from({length:12},(_,i)=>h('option',{key:i,value:i+1},`${i+1}次`)))),h('small',null,doseLabel(name,value,withFrequency?freq:count,withFrequency?days:interval))));
 }
 
 function buildRegimenPhases(events) {
@@ -966,7 +967,7 @@ function TreatmentTracker({ events, records, role, onAdd, onUpdate, onDelete, co
     const allSummary = phase ? overallRegimenComparison(phases, records, currentIndex) : '';
     const medList = phase?.meds || [];
     const showMeds = () => medList.length ? React.createElement("div", { style: { display: 'flex', flexDirection: 'column', gap: 7 } }, medList.map(m => React.createElement("div", { key: m.name, style: { display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 13, padding: 4, borderRadius: 6, background: phase.events.some(e => e.name === m.name) ? COLORS.accentSoft : 'transparent' } },
-        React.createElement("strong", { style: { overflowWrap: "anywhere", minWidth: 0 } }, m.name),
+        React.createElement("strong", { style: { flexShrink: 0, maxWidth: "48%", overflowWrap: "normal" } }, m.name),
         React.createElement("span", { style: { textAlign: "right", overflowWrap: "anywhere", minWidth: 0 } }, doseLabel(m.name,m.dose))))) : React.createElement("div", { style: { fontSize: 12, color: COLORS.inkSoft } }, "\u76EE\u524D\u6C92\u6709\u5F9E\u6CBB\u7642\u8B8A\u66F4\u7D00\u9304\u78BA\u8A8D\u5230\u6301\u7E8C\u4F7F\u7528\u7684\u85E5\u7269\u3002");
     return React.createElement("div", { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
         !compact && React.createElement("div", { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
